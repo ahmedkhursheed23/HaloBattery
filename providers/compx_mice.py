@@ -155,11 +155,10 @@ class CompxMiceProvider(Provider):
             log.warning("hid.enumerate(compx_mice): %s", e)
             return []
 
-        out: List[DeviceStatus] = []
-        done = set()
+        out: Dict[str, DeviceStatus] = {}
         for pid in ORDER:
             name, key, variant = MODELS[pid]
-            if key in done:
+            if key in out and out[key].online:
                 continue
             pair = self._collections(infos, pid, variant)
             if pair is None:
@@ -175,15 +174,14 @@ class CompxMiceProvider(Provider):
             if got is None:
                 last = self._last.get(key)
                 if last and time.time() - last[2] < ASLEEP_KEEP:
-                    out.append(DeviceStatus(key, name, last[0], last[1], False,
-                                            "compx", kind="mouse"))
+                    out[key] = DeviceStatus(key, name, last[0], last[1], False,
+                                            "compx", kind="mouse")
                 continue
             level, charging = got
             self._last[key] = (level, charging, time.time())
-            done.add(key)
-            out.append(DeviceStatus(key, name, level, charging, True, "compx",
-                                    kind="mouse"))
-        return out
+            out[key] = DeviceStatus(key, name, level, charging, True, "compx",
+                                    kind="mouse")
+        return list(out.values())
 
     def diagnostics(self) -> List[str]:
         return list(self._diag)

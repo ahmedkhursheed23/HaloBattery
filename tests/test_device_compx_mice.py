@@ -127,6 +127,19 @@ class PollTest(unittest.TestCase):
         self.assertEqual([(s.level, s.charging) for s in res], [(80, True)])
         self.assertEqual(receiver.sent, [])
 
+    def test_zenith_both_connections_share_one_reading_when_cable_is_silent(self):
+        cable = entries(C.ZENITH_CABLE_PID, feature=False)
+        receiver = entries(C.ZENITH_RECEIVER_PID, feature=False)
+        self.poll(cable, FakeDevice([reply08(80, 1)]))
+
+        [status] = self.poll(cable + receiver, FakeDevice(), FakeDevice([reply08(75, 0)]))
+        self.assertEqual((status.key, status.level, status.charging, status.online),
+                         ("compx:zenith", 75, False, True))
+
+        [status] = self.poll(cable + receiver, FakeDevice(), FakeDevice())
+        self.assertEqual((status.key, status.level, status.online),
+                         ("compx:zenith", 75, False))
+
     def test_ambiguous_collections_are_not_opened(self):
         cmd, rep = FakeDevice(), FakeDevice([reply09()])
         infos = entries(C.SHARKOON_PID) + entries(C.SHARKOON_PID)
