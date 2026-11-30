@@ -170,13 +170,14 @@ from providers import (AmInfinityProvider, AstroProvider, AsusProvider,  # noqa:
                        LogitechG435RtkProvider,
                        MchoseProvider, NintendoProvider, NzxtProvider, PlayStationProvider, PulsarProvider,
                        RazerProvider, SteelSeriesEliteProvider, SteelSeriesProvider,
-                       VaxeeProvider, WLmouseProvider, XInputProvider, SteamProvider, EndgameWEProvider,
+                       VaxeeProvider, WLmouseProvider, XInputProvider, FlydigiProvider, SteamProvider, EndgameWEProvider,
                        AjazzProvider, AtkKeyboardProvider, AtkNearlinkProvider, AttackSharkX66Provider, AttackSharkR11Provider, AulaProvider, AulaF108Provider, DareuProvider,
                        EweadnProvider, EweadnYdxProvider, FinalmouseProvider, HyperXAlphaWirelessProvider, HyperXCloudFlightProvider,
                        InphicProvider, JabraProvider, LamzuAtlantisProvider, MchoseKbProvider, MchoseV9Provider, MonsGeekProvider, RoyuanProvider, RapooProvider, ShieldProvider, SkullcandyProvider, SonyInzoneProvider, AtkN9Provider, TurtleBeachProvider, Endgame4kProvider, PlantronicsProvider, HyperXNgenuityProvider, IRocksProvider, AlienwareProvider, GloriousProvider, Gs3075tProvider, LamzuSinowealthProvider, UrxProvider, WaizowlProvider, KrakenV4Provider, BlackSharkV3XProvider, NinjutsoSoraV3Provider, AkkoS9Provider,
                        RedSquareProvider,
                        MchoseK99Provider,
                        CherryProvider, CoolerMasterProvider, JblHidV3Provider, RoyalKludgeProvider, ZowieProvider, FractalProvider,
+                       CompxMiceProvider, EndorfyProvider, EvisionProvider, HyperxHasteProvider,
                        AresonProvider, FantechProvider, MsiProvider, WraithProvider, ArbiterProvider, MachenikeProvider, MoondropProvider, NinjutsoSprimeProvider,
                        AttackSharkR5Provider, SonyH9IIProvider, HidBatteryProvider,
                        MchoseV9Pro2Provider, VgnProvider,
@@ -297,11 +298,16 @@ PROVIDER_LABELS = {
     "eweadn_ydx": "EWEADN X23 Pro",
     "fantech": "Fantech Helios Go XD5",
     "finalmouse": "Finalmouse UltralightX",
+    "flydigi": "FlyDigi Vader 5 Pro (HID)",
     "fractal": "Fractal Scape",
     "glorious": "Glorious Model O Wireless",
     "gs3075t": "GANSS GS3075T keyboards",
     "gwolves": "G-Wolves mice",
     "hid_battery": "Other standard-HID devices",
+    "compx": "Compx receivers (Sharkoon, Zenith)",
+    "endorfy": "ENDORFY Viro Wireless",
+    "evision": "Evision receivers",
+    "hyperx_haste": "HyperX Pulsefire Haste Wireless",
     "hyperx": "HyperX Cloud II Wireless",
     "hyperx_alpha2": "HyperX Cloud Alpha 2",
     "hyperx_alpha_wireless": "HyperX Cloud Alpha Wireless",
@@ -381,9 +387,10 @@ def make_providers(jbl_listen_first: float = 0.0) -> list:
     # jbl_listen_first: only --probe passes it, so its single poll waits for a JBL level
     return [RazerProvider(), BlackSharkV3XProvider(), AudezeProvider(), WLmouseProvider(), MchoseProvider(),
             HyperXAlpha2Provider(), HyperXCloud3Provider(), HyperXCloudCoreProvider(), HyperXProvider(),
-            KeychronProvider(), RoccatProvider(), MaonoProvider(), MchoseV9Pro2Provider(), VgnProvider(), AkgProvider(), AlienwareAw920hProvider(), AulaA7ProProvider(), PsLinkProvider(), NuphyProvider(), DarkrimProvider(), AtkExtraProvider(), CrocirisProvider(), ScyroxProvider(), SemicoProvider(), ZebronicsProvider(), EvgaProvider(), NiceboyProvider(), PiaoProvider(), PressPlayProvider(), PulsarProvider(), AresonProvider(), ArbiterProvider(), FantechProvider(), MsiProvider(), WraithProvider(), MachenikeProvider(), MoondropProvider(), NinjutsoSprimeProvider(),
+            KeychronProvider(), RoccatProvider(), MaonoProvider(), MchoseV9Pro2Provider(), VgnProvider(), AkgProvider(), AlienwareAw920hProvider(), AulaA7ProProvider(), PsLinkProvider(), NuphyProvider(), DarkrimProvider(), AtkExtraProvider(), CrocirisProvider(), ScyroxProvider(), SemicoProvider(), ZebronicsProvider(), EvgaProvider(), NiceboyProvider(), PiaoProvider(), PressPlayProvider(), PulsarProvider(), AresonProvider(),
+            CompxMiceProvider(), EndorfyProvider(), EvisionProvider(), HyperxHasteProvider(), ArbiterProvider(), FantechProvider(), MsiProvider(), WraithProvider(), MachenikeProvider(), MoondropProvider(), NinjutsoSprimeProvider(),
             JblProvider(listen_first=jbl_listen_first), JblHidV3Provider(), CherryProvider(), CoolerMasterProvider(), RoyalKludgeProvider(), ZowieProvider(), FractalProvider(), LogitechProvider(), SteelSeriesProvider(), XInputProvider(),
-            PlayStationProvider(), EightBitDoProvider(), BarracudaProvider(), BarracudaXProvider(), NintendoProvider(),
+            FlydigiProvider(), PlayStationProvider(), EightBitDoProvider(), BarracudaProvider(), BarracudaXProvider(), NintendoProvider(),
             AsusProvider(), GWolvesProvider(), AulaProvider(), AulaF108Provider(), LofreeProvider(), AstroProvider(), CorsairProvider(),
             LamzuProvider(), IoAuroraProvider(), VaxeeProvider(), AmInfinityProvider(),
             SteelSeriesEliteProvider(), LogitechCenturionProvider(), LogitechG435RtkProvider(), HyperXCloud3SProvider(), NzxtProvider(),
@@ -1257,7 +1264,7 @@ def drop_bluetooth_duplicates(results: List[DeviceStatus],
     # or a greyed-out last value (not online) means the device is elsewhere, often on
     # Bluetooth right now, and dropping that live copy left only the grey icon
     hid = [device_family(st.name) for st in results
-           if not st.key.startswith("bt:") and st.source not in ("bluetooth", "xinput")
+           if not st.key.startswith("bt:") and st.source not in ("bluetooth", "xinput", "phone_link")
            and st.online and not st.polling_stale and st.level is not None]
     live_pads = [device_family(st.name) for st in results if st.source == "xinput"
                  and st.online and not st.polling_stale]
@@ -1279,6 +1286,60 @@ def drop_bluetooth_duplicates(results: List[DeviceStatus],
                              "Bluetooth copy is not shown", st.name)
                 continue
             logged.discard(st.key)
+        kept.append(st)
+    return kept
+
+
+def _live(st: DeviceStatus) -> bool:
+    return st.online and not st.polling_stale and st.level is not None
+
+
+def drop_phone_link_fallbacks(results: List[DeviceStatus],
+                              logged: Set[str]) -> List[DeviceStatus]:
+    """Prefer the Phone Link reading, including its original freshness state.
+
+    If the selected phone has no reading, mark its live Bluetooth level as
+    approximate. Match just one Bluetooth phone by its normalized name.
+    """
+    bt_phones = [st for st in results
+                 if (st.key.startswith("bt:") or st.source == "bluetooth")
+                 and st.kind == "phone" and _live(st)]
+    hidden_bt: Set[str] = set()
+    fallback_bt: Set[str] = set()
+    out: List[DeviceStatus] = []
+    for st in results:
+        if st.source != "phone_link":
+            out.append(st)
+            continue
+        fam = device_family(st.name)
+        twins = [b for b in bt_phones if fam and fam == device_family(b.name)]
+        if len(twins) != 1:
+            logged.discard(st.key)
+            out.append(st)
+            continue
+        twin = twins[0]
+        if st.level is not None and not st.polling_stale:
+            hidden_bt.add(twin.key)
+            if _live(st):
+                logged.discard(st.key)
+            elif st.key not in logged:
+                logged.add(st.key)
+                log.info("[Phone Link] %s is still connected over Bluetooth, Phone Link's "
+                         "last reported level is shown and the Bluetooth copy is not", st.name)
+            out.append(st)
+        else:
+            fallback_bt.add(twin.key)
+            if st.key not in logged:
+                logged.add(st.key)
+                log.info("[Phone Link] %s cannot be read, its Bluetooth reading is "
+                         "shown instead (approximate)", st.name)
+    kept: List[DeviceStatus] = []
+    for st in out:
+        if st.key in hidden_bt:
+            continue
+        if st.key in fallback_bt and not st.approx:
+            st = replace(st, approx="about %d%%" % st.level, ui_message="state.approx",
+                         ui_params={"level": st.level})
         kept.append(st)
     return kept
 
@@ -2823,6 +2884,10 @@ class App:
             bt = list(self.bt_cache)
             results = dedupe_controllers(results, bt) + bt
             results = drop_bluetooth_duplicates(results, self._bt_dup_logged)
+            phone_logged = getattr(self, "_phone_fallback_logged", None)
+            if phone_logged is None:
+                phone_logged = self._phone_fallback_logged = set()
+            results = drop_phone_link_fallbacks(results, phone_logged)
         # A vendor protocol always wins over the standard-HID fallback.
         logged = getattr(self, "_hid_dup_logged", None)
         if logged is None:                 # apps built in tests skip __init__
@@ -3551,8 +3616,7 @@ class App:
         return self.start_update(automatic=True)
 
     def start_update(self, *, automatic: bool = False) -> bool:
-        """Menu: "Update to vX.Y.Z". The built app downloads and installs it; from
-        source the release page opens. Compiled copies report failures in-app."""
+        """Install in-app when possible; otherwise a manual click opens the release."""
         with self.lock:
             if self.stopping() or getattr(self, "update_progress", None) is not None:
                 return False
@@ -3564,13 +3628,18 @@ class App:
             self.install_ok, self.install_why = updates.can_install(True, BASE_DIR)
         if not self.install_ok:
             if automatic:
+                with self.lock:
+                    if self.update is not None and updates.parse_version(self.update.version) is not None:
+                        updates.defer_auto_update(self.cfg, self.update.version, time.time(), permanent=True)
+                        try:
+                            save_config(self.cfg)
+                        except Exception as error:
+                            log.warning("could not save update retry state: %s", error)
                 return False
-            if not getattr(sys, "frozen", False):
-                self.open_update()
-            else:
+            if getattr(sys, "frozen", False):
                 self.update_status, self.update_error = "unavailable", self.install_why
-                self.notify_update("notification.update_failed", error=self.install_why)
                 self.refresh_menus()
+            self.open_update()
             return False
         with self.lock:
             if self.stopping() or getattr(self, "update_progress", None) is not None:
@@ -3594,6 +3663,7 @@ class App:
     def install_update(self, *, automatic: bool = False) -> None:
         rel = self.update
         handed_off = False
+        permanent_failure = False
         try:
             with self.update_lock:
                 if self.stopping():
@@ -3609,11 +3679,18 @@ class App:
                 if getattr(sys, "frozen", False):
                     self.install_ok, self.install_why = updates.can_install(True, BASE_DIR)
                     if not self.install_ok:
+                        permanent_failure = True
                         raise OSError(self.install_why)
                 self.update_status = "downloading"
                 self.notify_update("notification.update_downloading", version=rel.version)
-                staging = updates.staging_dir()
+                try:
+                    staging = updates.staging_dir()
+                except OSError as error:
+                    raise updates.StagingError(str(error)) from error
                 new_app = updates.download(rel, staging, VERSION, progress=self._update_progress)
+                # Once the verified download is complete, failures concern the
+                # local installation. Re-downloading cannot repair that state.
+                permanent_failure = True
                 self.update_progress = 100
                 if self.stopping() or (automatic and not self._wait_automatic_update(rel.version)):
                     return
@@ -3659,8 +3736,13 @@ class App:
                     self.cfg.pop("update_from", None)
                     self.cfg.pop("whats_new_notes", None)
                 if rel is not None and updates.parse_version(rel.version) is not None:
-                    updates.defer_auto_update(self.cfg, rel.version, time.time())
-                save_config(self.cfg)
+                    updates.defer_auto_update(
+                        self.cfg, rel.version, time.time(),
+                        permanent=permanent_failure or isinstance(e, updates.StagingError))
+                try:
+                    save_config(self.cfg)
+                except Exception as error:
+                    log.warning("could not save update retry state: %s", error)
             self.update_status, self.update_error = "failed", str(e)
             self.update_progress = None
             self.refresh_menus()

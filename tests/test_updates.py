@@ -126,6 +126,17 @@ class DownloadTests(TempDirTestCase):
         self.assertEqual(seen, sorted(seen))
         self.assertFalse(any(n.endswith(".zip") for n in os.listdir(os.path.join(self.tmp, "stage"))))
 
+    def test_staging_permission_error_is_distinct_from_network_error(self):
+        data = make_zip(APP_FILES)
+        with mock.patch.object(updates.os, 'makedirs', side_effect=PermissionError('denied')):
+            with self.assertRaisesRegex(updates.StagingError, 'denied'):
+                self.download(data)
+
+        rel = updates.parse_release(release_json(data=data))
+        opener = mock.Mock(side_effect=TimeoutError('connection timed out'))
+        with self.assertRaisesRegex(TimeoutError, 'connection timed out'):
+            updates.download(rel, os.path.join(self.tmp, 'stage'), '1.14.0', opener=opener)
+
     def test_zip_without_the_top_folder(self):
         app, _ = self.download(make_zip(APP_FILES, top=""))
         self.assertTrue(os.path.isfile(os.path.join(app, "HaloBattery.exe")))

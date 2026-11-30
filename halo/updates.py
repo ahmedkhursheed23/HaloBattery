@@ -351,6 +351,17 @@ def _remove(path: str) -> None:
             pass
 
 
+class StagingError(OSError):
+    """The update could not be staged on the local filesystem."""
+
+
+def _stage(operation, *args, **kwargs):
+    try:
+        return operation(*args, **kwargs)
+    except OSError as error:
+        raise StagingError(str(error)) from error
+
+
 def download(rel: Release, dest_dir: str, current: str,
              progress: Optional[Callable[[int], None]] = None,
              opener: Optional[Callable] = None) -> str:
@@ -367,13 +378,13 @@ def download(rel: Release, dest_dir: str, current: str,
     if not isinstance(rel.zip_size, int) or isinstance(rel.zip_size, bool) or rel.zip_size < 0:
         raise ValueError("invalid release zip size")
     _remove(dest_dir)
-    os.makedirs(dest_dir, exist_ok=True)
+    _stage(os.makedirs, dest_dir, exist_ok=True)
     zip_path = os.path.join(dest_dir, f"HaloBattery-{rel.version}.zip")
     sha = hashlib.sha256()
     done = 0
     last = -1
     req = urllib.request.Request(rel.zip_url, headers={"User-Agent": f"HaloBattery/{current}"})
-    with opener(req, timeout=DOWNLOAD_TIMEOUT) as resp, open(zip_path, "wb") as f:
+    with opener(req, timeout=DOWNLOAD_TIMEOUT) as resp, _stage(open, zip_path, "wb") as f:
         _check_response_https(resp)
         response_size = int(resp.headers.get("Content-Length") or 0)
         if response_size < 0:
@@ -385,7 +396,7 @@ def download(rel: Release, dest_dir: str, current: str,
             chunk = resp.read(CHUNK)
             if not chunk:
                 break
-            f.write(chunk)
+            _stage(f.write, chunk)
             sha.update(chunk)
             done += len(chunk)
             if total and done > total:
@@ -395,11 +406,12 @@ def download(rel: Release, dest_dir: str, current: str,
                 if pct != last:
                     last = pct
                     progress(pct)
+        _stage(f.flush)
     if total and done != total:
         raise ValueError(f"download incomplete: {done} of {total} bytes")
     if sha.hexdigest() != expected_sha256:
         raise ValueError("download damaged: SHA-256 does not match the release")
-    app = unpack(zip_path, os.path.join(dest_dir, "new"))
+    app = _stage(unpack, zip_path, os.path.join(dest_dir, "new"))
     _remove(zip_path)
     if progress is not None:
         progress(100)

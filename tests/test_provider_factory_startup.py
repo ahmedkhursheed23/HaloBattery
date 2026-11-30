@@ -10,6 +10,15 @@ from halo import hid_transport
 
 
 class FactoryStartupTests(unittest.TestCase):
+    def test_new_device_providers_are_available_in_every_language(self):
+        names = {"compx", "endorfy", "evision", "hyperx_haste"}
+        providers = [p.name for p in hb.make_providers() if p.name in names]
+        self.assertCountEqual(providers, names)
+        self.assertTrue(names <= hb.available_provider_labels(hb.PROVIDER_LABELS).keys())
+        for language in hb.i18n.LANGUAGES.values():
+            for name in names:
+                self.assertTrue(language.catalog[f"provider.{name}"])
+
     def test_real_application_factory_starts_native_coordinator_with_two_workers(self):
         providers = hb.make_providers()
         app = hb.App.__new__(hb.App)

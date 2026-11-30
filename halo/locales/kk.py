@@ -1,6 +1,7 @@
 """Kazakh Cyrillic translations for the complete application and settings UI."""
 
 MESSAGES = {
+    "provider.flydigi": "FlyDigi Vader 5 Pro (HID)",
     'provider.phone_link': 'Phone Link',
     'icon.phone': 'Телефон',
     'state.phone_link_stale': 'Phone Link деректері ескірген; жаңарту үшін Phone Link қолданбасын ашыңыз',
@@ -104,6 +105,10 @@ MESSAGES = {
     'provider.jbl': 'JBL Quantum',
     'provider.keychron': 'Keychron',
     'provider.akg': 'AKG N9 Hybrid',
+    'provider.evision': 'Evision receivers',
+    'provider.hyperx_haste': 'HyperX Pulsefire Haste Wireless',
+    'provider.compx': 'Compx receivers (Sharkoon, Zenith)',
+    'provider.endorfy': 'ENDORFY Viro Wireless',
     'provider.alienware_aw920h': 'Alienware AW920H',
     'provider.aula_a7pro': 'AULA A7Pro',
     'provider.pslink': 'PULSE Explore',

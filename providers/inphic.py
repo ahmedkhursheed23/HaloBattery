@@ -82,13 +82,19 @@ VID = 0x1D57
 # (#228), the X11 shape under a model code of its own.
 PIDS = {
     0xFA65: ("Inphic In9 Pro", (0x95, 0x90, 0x93, 0x99, 0x3F)),
-    0xFA60: ("Attack Shark X11 / R1 / X3 Max", (0x55, 0x10, 0x4E)),
+    0xFA60: ("Attack Shark X11 / R1 / X3 Max", (0x55, 0x10, 0x4E, 0x07)),
 }
 # PR #407, pinned 675198a6b37bb221, Delux M900 Pro receiver capture:
 # 1D57:FA65, input 03 3F 40 01 4A = 74%. This adds a passive observed
 # model, not a request or a claim about its FA60 sibling.
-MODEL_NAMES = {(0xFA65, 0x3F): "Delux M900 Pro"}
+# An Attack Shark X11 revision announces the X11 shape under model code 0x07
+# on the fa60 receiver (manufacturer string "LXDDZ"): a read-only probe of
+# 000a:0000 caught `03 07 40 01 5f` = 95 %, repeating while the mouse is awake.
+# No charging or full sub-command was captured for this revision (#646).
+MODEL_NAMES = {(0xFA65, 0x3F): "Delux M900 Pro", (0xFA60, 0x07): "Attack Shark X11"}
 
+X11_LEVEL_ONLY_MODEL = 0x07
+SUB_LEVEL = 0x01
 REPORT_ID = 0x03                    # hidapi hands it back first on Windows
 CMD_BATTERY = 0x40
 SUB_FULL = 0x02                     # charge complete: the app shows 100 %
@@ -142,6 +148,8 @@ def parse_frame(frame, models) -> Optional[Tuple[Optional[int], bool]]:
     if len(f) < 4:
         return None
     if f[0] not in models or f[1] != CMD_BATTERY:
+        return None
+    if f[0] == X11_LEVEL_ONLY_MODEL and f[2] != SUB_LEVEL:
         return None
     if f[0] == X6_EVENT:
         # Captured on an R1 via its receiver: 03 10 40 03 07 while charging,
@@ -321,6 +329,7 @@ class InphicProvider(Provider):
                 break
 
         name = MODEL_NAMES.get((pid, self._model.get(pid)), name)
+        charging_known = self._model.get(pid) != X11_LEVEL_ONLY_MODEL
         if got is not None:
             level, charging = got
             ts = time.time()
@@ -330,9 +339,9 @@ class InphicProvider(Provider):
                 self._last[pid] = (last[0], ts)       # a frame with no level: heartbeat
             else:
                 self._last[pid] = (None, ts)          # charging before any level was seen
-            self._charging[pid] = charging
-            return DeviceStatus(key, name, self._last[pid][0], charging, True,
-                                "inphic", kind="mouse")
+            self._charging[pid] = charging and charging_known
+            return DeviceStatus(key, name, self._last[pid][0], self._charging[pid], True,
+                                "inphic", kind="mouse", charging_known=charging_known)
 
         # No frame in the window. The pushes come every couple of seconds, so a
         # single miss says nothing yet: the last level stays lit for a while,
@@ -341,7 +350,8 @@ class InphicProvider(Provider):
             age = time.time() - last[1]
             if age < ASLEEP_KEEP:
                 return DeviceStatus(key, name, last[0], self._charging.get(pid, False),
-                                    age < ONLINE_FRESH, "inphic", kind="mouse")
+                                    age < ONLINE_FRESH, "inphic", kind="mouse",
+                                    charging_known=charging_known)
         return None
 
     def poll(self) -> List[DeviceStatus]:

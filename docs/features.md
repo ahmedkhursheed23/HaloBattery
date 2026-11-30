@@ -189,12 +189,17 @@ after downloading; turning the option off cancels the automatic handoff. Network
 or download failures wait three hours before another automatic attempt. If a
 replacement fails and the old version starts again, that version needs a manual
 retry rather than repeatedly restarting. A later release can update normally.
+Local installation failures also stop automatic retries for that version until a
+manual retry or a newer release. After addressing the local problem, select
+**Update** again to retry. If Halo Battery cannot save settings, it can keep the
+retry blocked only for the current session.
 Program files are replaced transactionally; errors during replacement or starting
 the new process restore the previous files. This does not detect a later crash in
 the newly started application.
 
 Source runs open the release page instead. A built copy in a folder it cannot
-write to reports the problem in the app. From version 1.14.0 or older, update by
+write to, or awaiting recovery, reports the problem in the app; its manual
+**Download** action opens the release page. From version 1.14.0 or older, update by
 hand: tray menu > **Exit**, then replace the folder; **Start with Windows** follows
 the new copy. If you used the old single-file `HaloBattery.exe`, delete it.
 
@@ -226,7 +231,9 @@ Setup shows the installation folder and remembers a previous custom location.
 Choose a folder writable by your Windows account; administrator permission is
 not required. Updates and repairs use that same folder. To relocate a registered
 installation, uninstall it while keeping its settings, then install in the new
-folder. The in-app updater always follows the running executable's directory.
+folder. If the remembered installation folder no longer contains the application
+or its uninstaller, setup permits a new destination without registry editing.
+The in-app updater always follows the running executable's directory.
 
 Setup and uninstall close only the app and Settings from the selected install
 folder. Uninstall preserves settings, history, custom icons and other user files
@@ -268,10 +275,12 @@ reading. This is an admission policy, not a measurement or heartbeat guarantee.
 Missing/unsupported cache or ambiguous identity clears admission. HaloBattery
 will not launch Phone Link or change device settings.
 
-The initial card parser recognizes the observed English status format even
-when HaloBattery uses another UI language. Other card formats are refused.
-Unknown charger state is shown as unknown and cannot trigger battery alerts or
-use-time estimates. See [source and verification limits](protocols.md#phone-link-selected-cache).
+The parser accepts regional percentage formats. For translated cards, the battery
+labels must agree and the connected icon must be green. Charging state is unknown
+for translated cards and cannot trigger battery alerts or use-time estimates.
+When the matching phone also has a live Bluetooth reading, the tray uses one
+entry. It keeps the Phone Link level with its original freshness, or shows the
+Bluetooth level as approximate when Phone Link has no reading. See [source and verification limits](protocols.md#phone-link-selected-cache).
 
 Ongoing updates depend on Phone Link's background synchronization. HaloBattery
 does not keep it alive or refresh it by opening its window. If Phone Link omits

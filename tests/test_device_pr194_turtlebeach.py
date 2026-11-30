@@ -443,6 +443,21 @@ class CoapTests(unittest.TestCase):
             self.addCleanup(p.stop)
         self.p = turtlebeach.TurtleBeachProvider()
 
+    def test_the_pc_transmitter_2262_reads_the_same_way(self):
+        # 10F5:2262 ("Stealth 700PC Gen 3") is the same FF13:0001 62-byte
+        # collection at interface 3 (BatteryHub's turtlebeach.cpp, issue #1413).
+        self.infos = ifaces(pid=0x2262, product=COAP_PRODUCT)
+        self.p.poll()
+        self.assertEqual(len(self.transmitter.written), 2)
+        self.assertIn(b"GSI", bytes(self.transmitter.written[1]))
+
+    def test_the_pc_transmitter_only_uses_its_documented_collection(self):
+        self.infos = ifaces(pid=0x2262, usage_page=0xFF14)
+        self.infos.extend(ifaces(pid=0x2262))
+        self.infos[-1]["interface_number"] = 2
+        self.p.poll()
+        self.assertEqual(self.transmitter.written, [])
+
     def test_the_two_asks_are_his_frames_byte_for_byte(self):
         self.p.poll()
         enable, get = self.transmitter.written[0], self.transmitter.written[1]

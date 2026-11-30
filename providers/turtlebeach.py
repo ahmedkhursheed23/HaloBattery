@@ -96,18 +96,21 @@ KNOWN = {
     0x2250: "Turtle Beach Stealth 700 Gen 3",
     0x2251: "Turtle Beach Stealth 700 Gen 3",
     0x2253: "Turtle Beach Stealth 700 Gen 3 headset",
+    # BatteryHub src/drivers/turtlebeach.cpp: PC transmitter, same CoAP collection.
+    0x2262: "Turtle Beach Stealth 700 Gen 3 (PC)",
     0x225E: "Turtle Beach Atlas Air",
     0x2232: "Turtle Beach Stealth 600X Gen 3",
 }
 
 # Atlas Air is confirmed in #310; Stealth 600X (#239) still lacks a verified
 # exchange. Retain its protocol fixtures without opening it in a stable build.
-ENABLED_PIDS = frozenset((0x229B, 0x229E, 0x2285, 0x2250, 0x2251, 0x2253, 0x225E))
+ENABLED_PIDS = frozenset((0x229B, 0x229E, 0x2285, 0x2250, 0x2251, 0x2253, 0x2262,
+                           0x225E))
 
 # The Stealth 700 Gen 3 reads through the CoAP tunnel (#211): 2250/2251 are its
 # transmitters, 2253 the headset on its own USB cable (its author's hardware run). The
 # Stealth Pro II ids read through the Swarm II SInf/GSI asks. Same record, same parsers.
-COAP_PIDS = frozenset((0x2250, 0x2251, 0x2253))
+COAP_PIDS = frozenset((0x2250, 0x2251, 0x2253, 0x2262))
 # These models keep their own names and icon keys rather than the Pro II family key.
 DUAL_PIDS = frozenset((0x225E, 0x2232))
 # #310's confirmed build (e5a43e0) reports charging only through SInf/GSI; its
@@ -550,9 +553,12 @@ class TurtleBeachProvider(Provider):
             # protocol; the device's other collections (audio controls, a 000c:0001
             # consumer collection) answer nothing, so they are only tried when a device
             # has no 0xFF13 collection at all.
-            cands = ([d for d in ifaces if is_vendor_interface(d)]
-                     or [d for d in ifaces if d.get("usage_page") == VENDOR_USAGE_PAGE]
-                     or [d for d in ifaces if (d.get("usage_page") or 0) >= 0xFF00])
+            cands = [d for d in ifaces if is_vendor_interface(d)]
+            if pid == 0x2262:
+                cands = [d for d in cands if d.get("interface_number") == 3]
+            elif not cands:
+                cands = ([d for d in ifaces if d.get("usage_page") == VENDOR_USAGE_PAGE]
+                         or [d for d in ifaces if (d.get("usage_page") or 0) >= 0xFF00])
             level = None
             charging = None
             if not cands:
