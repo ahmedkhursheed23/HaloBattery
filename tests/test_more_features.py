@@ -92,10 +92,44 @@ class NumberSettingTests(HideRenameTestCase):
     def test_charging(self):
         self.assertEqual(self.texts_drawn(mouse(40, charging=True), {"percent_in_icon": True}), {"40"})
 
-    def test_rough_levels_and_no_level_keep_the_pictogram(self):
+    def test_approximate_levels_use_the_number_without_a_marker(self):
         self.assertEqual(self.texts_drawn(mouse(55, approx="about 55% (medium)"),
-                                          {"percent_in_icon": True}), {""})
+                                          {"percent_in_icon": True}), {"55"})
         self.assertEqual(self.texts_drawn(mouse(None), {"percent_in_icon": True}), {""})
+
+    def test_approximate_and_exact_levels_both_show_the_number(self):
+        self.assertEqual(self.texts_drawn(mouse(55, approx="about 55%"),
+                                          {"percent_in_icon": True}), {"55"})
+        self.assertEqual(self.texts_drawn(mouse(55), {"percent_in_icon": True}), {"55"})
+
+    def test_a_coarse_full_grade_shows_100(self):
+        from providers import xinput
+        level, charging, approx = xinput.interpret(xinput.TYPE_ALKALINE, 3, None)
+        self.assertEqual((level, approx[:6]), (100, "about "))
+        self.assertEqual(self.texts_drawn(mouse(level, charging, approx=approx),
+                                          {"percent_in_icon": True}), {"100"})
+
+    def test_placeholder_levels_are_not_drawn_as_numbers(self):
+        # #450 review: approx also marks levels the device never reported as a
+        # number. A wired XInput pad's invented 100 % (or its last wireless level)
+        # and a Logitech level from before the cable went in must not become a
+        # hard number in the ring.
+        from providers import xinput
+        wired = xinput.interpret(xinput.TYPE_WIRED, 0, None)
+        self.assertEqual(wired, (100, True, "on cable, charging"))
+        stale_wired = xinput.interpret(xinput.TYPE_WIRED, 0, 40)
+        cases = {
+            "wired pad placeholder": mouse(wired[0], wired[1], approx=wired[2]),
+            "wired pad last level": mouse(stale_wired[0], stale_wired[1], approx=stale_wired[2]),
+            "logitech level before the cable": mouse(
+                40, True, approx="charging (about 40% before it was plugged in)"),
+            "remembered level": mouse(70, online=False,
+                                      approx="70% (last known; no fresh reply)"),
+            "charging state unknown": mouse(60, approx="60%, charging state unknown"),
+        }
+        for label, st in cases.items():
+            with self.subTest(label):
+                self.assertEqual(self.texts_drawn(st, {"percent_in_icon": True}), {""})
 
     def test_menu_toggles(self):
         app = make_app()
@@ -271,6 +305,31 @@ class UserReturnTests(HideRenameTestCase):
             app.wait_next(sig=None)
         self.assertGreater(len(waits), 25, "quiet mode must not start polling on input")
 
+    def refresh_wait(self, refresh_interval):
+        app = make_app({"interval": 600})
+        app.providers = [types.SimpleNamespace(name="atk_n9", refresh_interval=refresh_interval)]
+        calls = []
+        app._polling_runtime = types.SimpleNamespace(
+            pending=lambda: False, pump=lambda: None,
+            configure=lambda disabled, fullmode=False, **kw: calls.append(kw))
+        states = iter([False])                      # not full screen when the wait starts
+        p = mock.patch.object(hb, "fullscreen_app_running", lambda: next(states, True))
+        p.start()
+        self.addCleanup(p.stop)
+        clock = iter(range(0, 100000, 3))
+        self.loop(app, iter([1000] * 1000), stop_after=20)
+        with mock.patch.object(hb.time, "time", lambda: next(clock)):
+            app.wait_next(sig=None)
+        return calls
+
+    def test_a_game_starting_mid_wait_stops_receiver_refresh(self):
+        # #604: the five-second receiver refresh must not run through a game
+        # until the next scheduled poll, which can be up to an hour away.
+        self.assertEqual([{"refresh": False}], self.refresh_wait(5.0))
+
+    def test_no_refresh_provider_means_no_extra_configure(self):
+        self.assertEqual([], self.refresh_wait(None))
+
     def test_touchpad_activity_re_reads_a_greyed_device_too(self):
         # the mouse can fall asleep while the hand is on the touchpad, so when the
         # hand comes back the input never paused for the gate above to see (#87)
@@ -330,6 +389,19 @@ class StatusFileTests(HideRenameTestCase):
                           dev["low_alert_at"], dev["text"]),
                          ("Work mouse", 67, False, True, "mouse", 30, "Work mouse: 67%"))
         self.assertIsNone(dev["seconds_left"])
+
+    def test_full_and_asleep_match_the_tooltip(self):
+        app = make_app({"status_file": True})
+        kept = DeviceStatus(KEY + ":2", "Spare", 64, True, False, "razer", kind="mouse",
+                            wake_on_input=True, asleep=True)
+        app.write_status([mouse(100, charging=True), kept])
+        devs = {d["name"]: d for d in self.read()["devices"]}
+        full, spare = devs["Viper"], devs["Spare"]
+        self.assertEqual((True, True, False), (full["charging"], full["full"], full["asleep"]))
+        self.assertEqual("Viper: 100%, fully charged", full["text"])
+        self.assertEqual((False, False, True, False),
+                         (spare["charging"], spare["full"], spare["asleep"], spare["online"]))
+        self.assertEqual("Spare: 64% (last known value, device asleep)", spare["text"])
 
     def test_not_written_when_off(self):
         app = make_app()

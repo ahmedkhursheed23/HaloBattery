@@ -64,6 +64,12 @@ class FakeWinIcon:
 class TrayIconTests(unittest.TestCase):
     def setUp(self):
         FakeWinIcon.loads = 0
+        def load_physical_icon(_image):
+            FakeWinIcon.loads += 1
+            return 1000 + FakeWinIcon.loads
+        loader = mock.patch.object(hb.tray_dpi, "load_icon_handle", load_physical_icon)
+        loader.start()
+        self.addCleanup(loader.stop)
         p = mock.patch.object(hb.pystray, "Icon", FakeWinIcon)
         p.start()
         self.addCleanup(p.stop)
@@ -97,6 +103,20 @@ class TrayIconTests(unittest.TestCase):
         self.assertEqual(ic._hb_handles, {})
         self.assertIsNone(ic._icon_handle)
 
+    def test_dpi_cleanup_keeps_the_displayed_handle_only(self):
+        ic = hb.tray_icon("x")
+        for _ in range(4):
+            ic.icon = object()
+            ic._update_icon()
+        current = ic._icon_handle
+        ic.discard_cached_handles()
+        self.assertEqual(len(ic._hb_handles), 1)
+        self.assertEqual(next(iter(ic._hb_handles.values()))[1], current)
+        ic._release_icon()
+        ic._assert_icon_handle()
+        self.assertEqual(ic._icon_handle, current)
+        self.assertEqual(FakeWinIcon.loads, 4)
+
     def test_icon_does_not_veto_the_end_of_the_session(self):
         # pystray answers an unhandled message with 0, which for WM_QUERYENDSESSION is "no" (#242)
         ic = hb.tray_icon("x")
@@ -105,11 +125,11 @@ class TrayIconTests(unittest.TestCase):
     def test_the_class_follows_pystray_icon(self):
         self.assertIsInstance(hb.tray_icon("x"), FakeWinIcon)
 
-    def test_icon_uid_is_stable_and_differs_per_device(self):
-        self.assertEqual(hb.icon_uid("logitech:C15E09CD"), hb.icon_uid("logitech:C15E09CD"))
-        self.assertNotEqual(hb.icon_uid("logitech:C15E09CD"), hb.icon_uid("xinput:0"))
-        self.assertNotEqual(hb.icon_uid(hb.IDLE_KEY), hb.icon_uid("xinput:0"))
-        self.assertTrue(0 <= hb.icon_uid("xinput:0") <= 0x7FFFFFFF)
+    def test_icon_uid_is_stable_and_shared_by_device_and_idle_windows(self):
+        self.assertEqual(hb.icon_uid("logitech:C15E09CD"), hb.tray_history.MASTER_UID)
+        self.assertEqual(hb.icon_uid("xinput:0"), hb.tray_history.MASTER_UID)
+        self.assertEqual(hb.icon_uid(hb.IDLE_KEY), hb.tray_history.MASTER_UID)
+        self.assertTrue(0 < hb.icon_uid("xinput:0") <= 0x7FFFFFFF)
 
 
 class ConfigTests(unittest.TestCase):

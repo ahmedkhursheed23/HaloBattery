@@ -58,9 +58,10 @@ class FakeDll:
         return X.ERROR_SUCCESS
 
 
-def wgi_report(vid, pid, remain, full, status="Discharging"):
+def wgi_report(vid, pid, remain, full, status="Discharging",
+               name="Dispositivo de juego  compatible con HID"):
     return wgi.WgiController({"vid": vid, "pid": pid, "status": status, "remain": remain,
-                              "full": full, "name": "Dispositivo de juego  compatible con HID"})
+                              "full": full, "name": name})
 
 
 # the Xbox entry of the issue #108 diagnostics; the path is a USB-style path on purpose:
@@ -72,10 +73,15 @@ XBOX_BT_HID = {"vendor_id": 0x045E, "product_id": 0x02FD, "interface_number": -1
 
 class ProviderTest(unittest.TestCase):
     def setUp(self):
-        self._saved = (X.load_xinput, X.hidlist, X.wgi.query)
+        self._saved = (X.load_xinput, X.hidlist, X.wgi.query,
+                       X.eightbitdo_ultimate2.read_connected)
+        # the Ultimate 2's dongle query opens real HID devices; tests that want an
+        # answer set their own
+        X.eightbitdo_ultimate2.read_connected = lambda diag: None
 
     def tearDown(self):
-        X.load_xinput, X.hidlist, X.wgi.query = self._saved
+        (X.load_xinput, X.hidlist, X.wgi.query,
+         X.eightbitdo_ultimate2.read_connected) = self._saved
 
     def poll(self, slots, reports, hid_devices=(), paths=()):
         X.load_xinput = lambda: FakeDll(slots)
@@ -85,6 +91,110 @@ class ProviderTest(unittest.TestCase):
         X.wgi.query = lambda diag: list(reports)
         p = X.XInputProvider()
         return p, p.poll()
+
+
+class NamingTest(ProviderTest):
+    """#523 review: a name may only come from the slot's own report."""
+
+    U2 = (0x2DC8, 0x310B)
+    XBOX_HID = {"vendor_id": 0x045E, "product_id": 0x02FD,
+                "product_string": "Controller (Xbox One For Windows)"}
+
+    def test_the_pad_is_named_from_its_own_wgi_report(self):
+        _p, res = self.poll({0: (X.TYPE_WIRED, 0)}, [wgi_report(*self.U2, 1000, 1000)])
+        self.assertEqual([s.name for s in res], ["8BitDo Ultimate 2"])
+
+    def test_an_idle_receiver_does_not_rename_the_pad_in_the_slot(self):
+        # the Ultimate 2 receiver is enumerated, but the slot holds an Xbox pad with
+        # no WGI data: the generic vendor name must stay, never 8BitDo's.
+        receiver = {"vendor_id": 0x2DC8, "product_id": 0x310B,
+                    "product_string": "8BitDo Ultimate 2 Wireless Controller for PC"}
+        _p, res = self.poll({0: (X.TYPE_NIMH, 2)}, [],
+                            hid_devices=[self.XBOX_HID, receiver])
+        self.assertEqual([s.name for s in res], ["Xbox controller"])
+
+    # slot 0: an Xbox pad on its adapter; slot 1: the Ultimate 2 on its dongle ("wired")
+    TWO_SLOTS = {0: (X.TYPE_NIMH, 3), 1: (X.TYPE_WIRED, 0)}
+    XBOX_REPORT = (0x045E, 0x0B12, 800, 1000)
+
+    def test_reversed_wgi_order_does_not_name_the_xbox_pad(self):
+        # #523 review: Windows.Gaming.Input lists the Ultimate 2 first although it is in
+        # slot 1. Equal counts do not say which report is whose, so no slot is renamed.
+        _p, res = self.poll(self.TWO_SLOTS,
+                            [wgi_report(*self.U2, 1000, 1000), wgi_report(*self.XBOX_REPORT)],
+                            hid_devices=[self.XBOX_HID])
+        self.assertEqual([s.key for s in res], ["xinput:0", "xinput:1"])
+        self.assertEqual([s.name for s in res if "8BitDo" in s.name], [])
+
+    def test_two_active_slots_keep_the_generic_name_in_slot_order_too(self):
+        _p, res = self.poll(self.TWO_SLOTS,
+                            [wgi_report(*self.XBOX_REPORT), wgi_report(*self.U2, 1000, 1000)],
+                            hid_devices=[self.XBOX_HID])
+        self.assertEqual([s.key for s in res], ["xinput:0", "xinput:1"])
+        self.assertEqual([s.name for s in res if "8BitDo" in s.name], [])
+
+    def test_one_slot_with_a_second_report_keeps_the_generic_name(self):
+        # one XInput slot, but Windows.Gaming.Input also lists an Ultimate 2 (an idle
+        # receiver, or a pad XInput does not see): the report is not known to be the slot's
+        _p, res = self.poll({0: (X.TYPE_NIMH, 3)},
+                            [wgi_report(*self.U2, 1000, 1000), wgi_report(*self.XBOX_REPORT)],
+                            hid_devices=[self.XBOX_HID])
+        self.assertEqual([s.name for s in res], ["Xbox controller"])
+
+    def test_no_wgi_data_keeps_the_generic_name(self):
+        receiver = {"vendor_id": 0x2DC8, "product_id": 0x310B,
+                    "product_string": "8BitDo Ultimate 2 Wireless Controller for PC"}
+        _p, res = self.poll({0: (X.TYPE_NIMH, 2)}, [], hid_devices=[receiver])
+        self.assertEqual([s.name for s in res], ["Gamepad"])
+
+    def test_the_vendor_id_stays_out_of_the_trusted_wgi_set(self):
+        self.assertNotIn(0x2DC8, X.NAMED_VIDS)
+
+
+class ThirdPartyXboxTest(ProviderTest):
+    """#596: an Xbox-protocol pad under its own vendor id.
+
+    Windows.Gaming.Input recognises it as a gamepad and reports 70 %, while
+    XInput's BatteryType is "disconnected" (and sometimes "medium", which is
+    only the coarse 55 % fallback). The pad's vendor id is not one of the
+    names this provider knows, but with one slot and one report the pairing is
+    exact, so its real percentage must be used.
+    """
+
+    PAD = (0x2C16, 0xA2B3)
+
+    def test_issue_596_disconnected_xinput_uses_the_wgi_level(self):
+        p, res = self.poll({0: (X.TYPE_DISCONNECTED, 0)},
+                           [wgi_report(*self.PAD, 700, 1000,
+                                      name="Xbox One Game Controller")])
+        self.assertEqual([(r.key, r.name, r.level, r.charging) for r in res],
+                         [("xinput:0", "Xbox One Game Controller", 70, False)])
+        self.assertNotIn("battery level not reported yet", res[0].approx)
+
+    def test_issue_596_medium_is_replaced_by_the_real_percentage(self):
+        _, res = self.poll({0: (X.TYPE_ALKALINE, 2)},
+                           [wgi_report(*self.PAD, 700, 1000,
+                                      name="Xbox One Game Controller")])
+        self.assertEqual([(r.name, r.level) for r in res],
+                         [("Xbox One Game Controller", 70)])
+
+    def test_issue_596_charging_status_passes_through(self):
+        _, res = self.poll({0: (X.TYPE_DISCONNECTED, 0)},
+                           [wgi_report(*self.PAD, 700, 1000, "Charging",
+                                      name="Xbox One Game Controller")])
+        self.assertEqual([(r.level, r.charging) for r in res], [(70, True)])
+
+    def test_unrecognized_wgi_controller_does_not_replace_an_xinput_level(self):
+        _, res = self.poll({0: (X.TYPE_ALKALINE, 2)},
+                           [wgi_report(0x054C, 0x0CE6, 800, 1000, name="DualSense")])
+        self.assertEqual([(r.name, r.level) for r in res], [("Gamepad", 55)])
+
+    def test_a_single_unknown_placeholder_is_still_not_a_level(self):
+        _, res = self.poll({0: (X.TYPE_DISCONNECTED, 0)},
+                           [wgi_report(*self.PAD, 1000, 1000,
+                                      name="Xbox One Game Controller")])
+        self.assertEqual([(r.level, r.charging) for r in res], [(None, False)])
+        self.assertIn("battery level not reported yet", res[0].approx)
 
 
 class XboxBluetoothTest(ProviderTest):

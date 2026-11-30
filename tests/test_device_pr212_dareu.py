@@ -9,6 +9,9 @@ Run from the repository root:
 
     python -m unittest discover -s tests
 """
+
+# Independent wire fixtures: MousePower dareu_compx.py lines 135-173 at 684b5aa: checksum 55 minus byte sum.
+# Keep reply bytes/offsets independent of the provider constants under test.
 import os
 import sys
 import types
@@ -29,7 +32,7 @@ SHAPE = [
 
 def reply(level, charging=0, command=0x04, status=0x00, break_checksum=False, header=0x09):
     frame = [header, command, status, 0, 0, 2, level, charging] + [0] * 8
-    ck = D.checksum(frame) ^ (0xFF if break_checksum else 0)
+    ck = ((0x55 - sum(frame)) & 0xFF) ^ (0xFF if break_checksum else 0)
     return bytes(frame + [ck])
 
 
@@ -118,6 +121,7 @@ class DareuTest(unittest.TestCase):
         self.assertTrue(p.poll()[0].online)
         s, = p.poll()           # asleep: no reply, receiver still listed
         self.assertEqual((s.level, s.online, s.wake_on_input), (90, False, True))
+        self.assertTrue(s.asleep)
         rx.pid = 0x9999         # receiver unplugged
         self.assertEqual(p.poll(), [])
         rx.pid = 0x1074         # plugged back in, mouse still asleep: nothing stale
